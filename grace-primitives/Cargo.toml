@@ -1,0 +1,19 @@
+[package]
+name = "grace-primitives"
+description = "Domain types and ERS (Entity-Relationship Structure) for the Grace toolkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+grace-common.workspace = true
+grace-crypto.workspace = true
+curve25519-dalek.workspace = true
+rand_core.workspace = true
+sha2.workspace = true
+chacha20poly1305.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rand.workspace = true

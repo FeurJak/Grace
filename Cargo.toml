@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "grace-common",
+    "grace-crypto",
+    "grace-primitives",
+    "grace",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/anomalyco/grace"
+
+[workspace.dependencies]
+# Internal crates
+grace-common = { path = "grace-common" }
+grace-crypto = { path = "grace-crypto" }
+grace-primitives = { path = "grace-primitives" }
+
+# Elliptic curve operations (Ristretto/Ed25519)
+curve25519-dalek = { version = "4", features = ["rand_core"] }
+
+# Random number generation
+rand = "0.8"
+rand_core = "0.6"
+
+# Hashing
+sha2 = "0.10"
+tiny-keccak = { version = "2.0", features = ["sha3"] }
+
+# Post-quantum KEM (ML-KEM / Kyber)
+ml-kem = "0.2"
+
+# Authenticated encryption (ChaCha20-Poly1305)
+chacha20poly1305 = "0.10"
+
+# Error handling
+thiserror = "2"
+
+# Zeroize secrets on drop
+zeroize = { version = "1.8", features = ["derive"] }
