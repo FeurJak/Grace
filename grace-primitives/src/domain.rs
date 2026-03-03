@@ -28,6 +28,12 @@ pub struct Domain {
     /// Protocol version.
     version: ErsVersion,
 
+    /// Seed used for deterministic key generation (for serialization).
+    master_seed: [u8; 32],
+
+    /// Initial capacity (for reconstruction).
+    initial_capacity: usize,
+
     /// The underlying gated_kem master key.
     master: MasterKeyPair,
 
@@ -73,6 +79,22 @@ impl Domain {
         num_attrs: usize,
         initial_capacity: usize,
     ) -> Result<Self, ErsError> {
+        // Generate a seed for deterministic reconstruction
+        let mut master_seed = [0u8; 32];
+        rng.fill_bytes(&mut master_seed);
+
+        Self::from_seed(master_seed, num_attrs, initial_capacity)
+    }
+
+    /// Create a domain from a deterministic seed.
+    fn from_seed(
+        master_seed: [u8; 32],
+        num_attrs: usize,
+        initial_capacity: usize,
+    ) -> Result<Self, ErsError> {
+        use rand::SeedableRng;
+        let mut seeded_rng = rand::rngs::StdRng::from_seed(master_seed);
+
         // Create initial rights: broadcast (0) and reserved slots
         let mut rights = Vec::with_capacity(initial_capacity + 1);
         rights.push(GatedRight::with_name(0, "BROADCAST"));
@@ -82,10 +104,12 @@ impl Domain {
             rights.push(GatedRight::new(i as u64));
         }
 
-        let (master, public) = setup(rng, &rights, num_attrs)?;
+        let (master, public) = setup(&mut seeded_rng, &rights, num_attrs)?;
 
         Ok(Self {
             version: ErsVersion::default(),
+            master_seed,
+            initial_capacity,
             master,
             public,
             entity_keys: HashMap::new(),
@@ -99,14 +123,162 @@ impl Domain {
         })
     }
 
+    /// Reconstruct a domain from serialized state.
+    ///
+    /// This is used during deserialization to rebuild the domain from
+    /// its stored state. The MasterKeyPair is reconstructed deterministically
+    /// from the seed.
+    ///
+    /// # Arguments
+    ///
+    /// * `master_seed` - The 32-byte seed for deterministic key reconstruction
+    /// * `num_attrs` - Number of attributes per credential
+    /// * `initial_capacity` - Initial capacity used when creating the domain
+    /// * `next_entity_id` - The next entity ID to assign
+    /// * `entity_keys` - Vector of (entity_id, verifying_key_bytes) pairs
+    /// * `entity_nonces` - Vector of (entity_id, nonce) pairs
+    /// * `associations` - Vector of (from_id, to_id) association edges
+    /// * `revoked_entities` - Vector of revocation info
+    /// * `revocation_epoch` - Current revocation epoch
+    /// * `credential_epochs` - Vector of (entity_id, epoch) pairs
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_serialized(
+        master_seed: [u8; 32],
+        num_attrs: usize,
+        initial_capacity: usize,
+        next_entity_id: u64,
+        entity_keys: Vec<(u64, [u8; 32])>,
+        entity_nonces: Vec<(u64, u64)>,
+        associations: Vec<(u64, u64)>,
+        revoked_entities: Vec<RevocationInfo>,
+        revocation_epoch: u64,
+        credential_epochs: Vec<(u64, u64)>,
+    ) -> Result<Self, ErsError> {
+        use rand::SeedableRng;
+        let mut seeded_rng = rand::rngs::StdRng::from_seed(master_seed);
+
+        // Determine the required capacity based on next_entity_id
+        let required_capacity = (next_entity_id as usize).max(initial_capacity);
+
+        // Create rights for all potential entities
+        let mut rights = Vec::with_capacity(required_capacity + 1);
+        rights.push(GatedRight::with_name(0, "BROADCAST"));
+
+        for i in 1..=required_capacity {
+            rights.push(GatedRight::new(i as u64));
+        }
+
+        let (master, public) = setup(&mut seeded_rng, &rights, num_attrs)?;
+
+        // Reconstruct entity keys
+        let entity_keys_map: HashMap<EntityId, VerifyingKey> = entity_keys
+            .into_iter()
+            .map(|(id, bytes)| {
+                let key = VerifyingKey::from_bytes(&bytes)
+                    .expect("invalid verifying key bytes in serialized data");
+                (EntityId::new(id), key)
+            })
+            .collect();
+
+        // Reconstruct entity nonces
+        let entity_nonces_map: HashMap<EntityId, u64> = entity_nonces
+            .into_iter()
+            .map(|(id, nonce)| (EntityId::new(id), nonce))
+            .collect();
+
+        // Reconstruct associations
+        let associations_set: HashSet<(EntityId, EntityId)> = associations
+            .into_iter()
+            .map(|(from, to)| (EntityId::new(from), EntityId::new(to)))
+            .collect();
+
+        // Reconstruct revoked entities map
+        let revoked_entities_map: HashMap<EntityId, RevocationInfo> = revoked_entities
+            .into_iter()
+            .map(|info| (info.entity_id, info))
+            .collect();
+
+        // Reconstruct credential epochs
+        let credential_epochs_map: HashMap<EntityId, u64> = credential_epochs
+            .into_iter()
+            .map(|(id, epoch)| (EntityId::new(id), epoch))
+            .collect();
+
+        Ok(Self {
+            version: ErsVersion::default(),
+            master_seed,
+            initial_capacity,
+            master,
+            public,
+            entity_keys: entity_keys_map,
+            entity_nonces: entity_nonces_map,
+            associations: associations_set,
+            next_entity_id,
+            num_attrs,
+            revoked_entities: revoked_entities_map,
+            revocation_epoch,
+            credential_epochs: credential_epochs_map,
+        })
+    }
+
     /// Get the public parameters.
     pub fn public_params(&self) -> &PublicParams {
         &self.public
     }
 
+    /// Get the protocol version.
+    pub fn version(&self) -> &ErsVersion {
+        &self.version
+    }
+
+    /// Get the number of attributes per credential.
+    pub fn num_attrs(&self) -> usize {
+        self.num_attrs
+    }
+
+    /// Get the next entity ID to be assigned.
+    pub fn next_entity_id(&self) -> u64 {
+        self.next_entity_id
+    }
+
+    /// Get the initial capacity.
+    pub fn capacity(&self) -> usize {
+        self.initial_capacity
+    }
+
+    /// Get the master seed (for serialization).
+    pub fn master_seed(&self) -> [u8; 32] {
+        self.master_seed
+    }
+
     /// Get the number of registered entities.
     pub fn num_entities(&self) -> usize {
         self.entity_keys.len()
+    }
+
+    /// Iterator over entity keys.
+    pub fn entity_keys_iter(&self) -> impl Iterator<Item = (&EntityId, &VerifyingKey)> {
+        self.entity_keys.iter()
+    }
+
+    /// Iterator over entity nonces.
+    pub fn entity_nonces_iter(&self) -> impl Iterator<Item = (&EntityId, &u64)> {
+        self.entity_nonces.iter()
+    }
+
+    /// Iterator over associations.
+    pub fn associations_iter(&self) -> impl Iterator<Item = &(EntityId, EntityId)> {
+        self.associations.iter()
+    }
+
+    /// Iterator over revoked entities.
+    pub fn revoked_entities_iter(&self) -> impl Iterator<Item = (&EntityId, &RevocationInfo)> {
+        self.revoked_entities.iter()
+    }
+
+    /// Iterator over credential epochs.
+    pub fn credential_epochs_iter(&self) -> impl Iterator<Item = (&EntityId, &u64)> {
+        self.credential_epochs.iter()
     }
 
     /// Check if an entity is registered.

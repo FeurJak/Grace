@@ -24,6 +24,17 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
+    /// Create a signing key from a scalar.
+    pub fn from_scalar(scalar: Scalar) -> Self {
+        let public = smul(&Point::generator(), &scalar);
+        Self { scalar, public }
+    }
+
+    /// Get the secret scalar as bytes (for serialization).
+    pub fn scalar_bytes(&self) -> [u8; 32] {
+        *self.scalar.as_bytes()
+    }
+
     /// Generate a new random signing key.
     pub fn generate<R: RngCore + CryptoRng>(rng: &mut R) -> Self {
         // Generate 32 random bytes and clamp for Ed25519
@@ -199,6 +210,20 @@ impl EntitySecret {
         }
     }
 
+    /// Create from parts (for deserialization).
+    pub fn from_parts(entity_id: EntityId, signing_key: SigningKey, nonce: u64) -> Self {
+        Self {
+            entity_id,
+            signing_key,
+            nonce,
+        }
+    }
+
+    /// Get a reference to the signing key.
+    pub fn signing_key(&self) -> &SigningKey {
+        &self.signing_key
+    }
+
     /// Get the verifying (public) key.
     pub fn verifying_key(&self) -> VerifyingKey {
         self.signing_key.verifying_key()
@@ -270,6 +295,14 @@ pub struct EntityCredential {
 impl EntityCredential {
     /// Create a new entity credential.
     pub(crate) fn new(secret: EntitySecret, gated_credential: UserCredential) -> Self {
+        Self {
+            secret,
+            gated_credential,
+        }
+    }
+
+    /// Create from parts (for deserialization).
+    pub fn from_parts(secret: EntitySecret, gated_credential: UserCredential) -> Self {
         Self {
             secret,
             gated_credential,

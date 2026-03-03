@@ -73,3 +73,6 @@ pub use kem::{
 };
 pub use keys::{MasterKeyPair, PublicParams, RightCredential, RightKeyPair, UserCredential};
 pub use types::{Ciphertext, DecapsulationProof, GatedRight, RightEncapsulation, SharedSecret};
+
+// Re-export Credential from mkvac for serialization
+pub use crate::mkvac::Credential;

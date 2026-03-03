@@ -234,6 +234,33 @@ pub struct RightCredential {
     pub(crate) wrapped_ml_kem: Vec<u8>,
 }
 
+impl RightCredential {
+    /// Create from parts (for deserialization).
+    pub fn from_parts(
+        right: GatedRight,
+        credential: Credential,
+        wrapped_dk: [u8; 32],
+        wrapped_ml_kem: Vec<u8>,
+    ) -> Self {
+        Self {
+            right,
+            credential,
+            wrapped_dk,
+            wrapped_ml_kem,
+        }
+    }
+
+    /// Get the wrapped ElGamal decryption key (for serialization).
+    pub fn wrapped_dk(&self) -> [u8; 32] {
+        self.wrapped_dk
+    }
+
+    /// Get the wrapped ML-KEM decapsulation key (for serialization).
+    pub fn wrapped_ml_kem(&self) -> &[u8] {
+        &self.wrapped_ml_kem
+    }
+}
+
 impl std::fmt::Debug for RightCredential {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RightCredential")
@@ -272,6 +299,14 @@ impl UserCredential {
         }
     }
 
+    /// Create from parts (for deserialization).
+    pub fn from_parts(user_secret: Scalar, rights: HashMap<u64, RightCredential>) -> Self {
+        Self {
+            user_secret,
+            rights,
+        }
+    }
+
     /// Add a right credential to this user credential.
     pub(crate) fn add_right(&mut self, right_cred: RightCredential) {
         self.rights.insert(right_cred.right.id, right_cred);
@@ -282,9 +317,19 @@ impl UserCredential {
         &self.user_secret
     }
 
+    /// Get the user's secret scalar as bytes (for serialization).
+    pub fn user_secret_bytes(&self) -> [u8; 32] {
+        *self.user_secret.as_bytes()
+    }
+
     /// Get the credential for a specific right.
     pub fn get_right(&self, right_id: u64) -> Option<&RightCredential> {
         self.rights.get(&right_id)
+    }
+
+    /// Iterate over all rights (for serialization).
+    pub fn rights_iter(&self) -> impl Iterator<Item = (&u64, &RightCredential)> {
+        self.rights.iter()
     }
 
     /// Get all right IDs this credential covers.

@@ -10,6 +10,8 @@ use curve25519_dalek::traits::Identity;
 pub trait PointExt {
     fn generator() -> Point;
     fn zero() -> Point;
+    fn to_bytes(&self) -> [u8; 32];
+    fn from_bytes(bytes: &[u8; 32]) -> Option<Point>;
 }
 
 impl PointExt for Point {
@@ -22,11 +24,25 @@ impl PointExt for Point {
     fn zero() -> Point {
         Point::identity()
     }
+
+    #[inline]
+    fn to_bytes(&self) -> [u8; 32] {
+        self.compress().to_bytes()
+    }
+
+    #[inline]
+    fn from_bytes(bytes: &[u8; 32]) -> Option<Point> {
+        use curve25519_dalek::edwards::CompressedEdwardsY;
+        let compressed = CompressedEdwardsY::from_slice(bytes).ok()?;
+        compressed.decompress()
+    }
 }
 
 /// Extension trait to add rand() method to Scalar
 pub trait ScalarExt {
     fn rand<R: rand_core::RngCore + rand_core::CryptoRng>(rng: &mut R) -> Scalar;
+    fn to_bytes(&self) -> [u8; 32];
+    fn from_bytes(bytes: &[u8; 32]) -> Option<Scalar>;
 }
 
 impl ScalarExt for Scalar {
@@ -35,6 +51,18 @@ impl ScalarExt for Scalar {
         let mut bytes = [0u8; 64];
         rng.fill_bytes(&mut bytes);
         Scalar::from_bytes_mod_order_wide(&bytes)
+    }
+
+    #[inline]
+    fn to_bytes(&self) -> [u8; 32] {
+        *self.as_bytes()
+    }
+
+    #[inline]
+    fn from_bytes(bytes: &[u8; 32]) -> Option<Scalar> {
+        // Use from_bytes_mod_order which always succeeds
+        // Note: This reduces the bytes mod the group order
+        Some(Scalar::from_bytes_mod_order(*bytes))
     }
 }
 
